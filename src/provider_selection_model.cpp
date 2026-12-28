@@ -17,6 +17,7 @@ void ProviderSelectionModel::setProviders(const QVariantList &providers)
         return;
     }
 
+    const bool wasEmpty = m_providers.isEmpty();
     const QString previousSelection = m_selectedProviderId;
     m_providers = providers;
     emit providersChanged();
@@ -29,13 +30,10 @@ void ProviderSelectionModel::setProviders(const QVariantList &providers)
         nextSelection = previousSelection;
     }
 
-    const bool selectedProviderChanged =
-        !nextSelection.isEmpty() && nextSelection == previousSelection;
-    if (nextSelection != previousSelection) {
+    // An empty selection means either Overview (index 0) or no tabs (index -1).
+    if (!nextSelection.isEmpty() || !previousSelection.isEmpty() ||
+        wasEmpty != m_providers.isEmpty()) {
         m_selectedProviderId = nextSelection;
-        emit selectionChanged();
-    }
-    else if (selectedProviderChanged) {
         emit selectionChanged();
     }
 }

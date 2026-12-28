@@ -446,7 +446,11 @@ void UsageController::adapterSucceeded(ProviderAdapter *adapter, const QVariantM
     if (!m_disabledProviders.contains(publicId) && current) {
         m_history.prepareContext(id, historyScope, historyIdentities);
         m_providerSnapshots.insert(id, provider);
-        m_anySuccess = true;
+        // An unconfigured optional service clears its view but supplies no fresh data.
+        const auto configured = provider.value(QStringLiteral("configured"));
+        if (id != QLatin1String("openai-api") || configured.toBool()) {
+            m_anySuccess = true;
+        }
         rebuildProviders();
         // Presentation signals can synchronously change selection or disable the provider.
         if (revision == m_profileRevisions.value(id) && !m_disabledProviders.contains(publicId)) {

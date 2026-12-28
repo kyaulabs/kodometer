@@ -22,6 +22,10 @@
             <label>Show idle quota windows</label>
             <default>false</default>
         </entry>
+        <entry name="compactPopup" type="Bool">
+            <label>Use the compact popup layout</label>
+            <default>false</default>
+        </entry>
         <entry name="openaiTabbed" type="Bool">
             <label>Show OpenAI Plan and API in separate tabs</label>
             <default>true</default>

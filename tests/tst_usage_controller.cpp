@@ -175,6 +175,24 @@ class UsageControllerTest final : public QObject
         QCOMPARE(plan->refreshCount, 1);
     }
 
+    void unconfiguredApiDoesNotMarkRetainedPlanFresh()
+    {
+        auto *plan = new FakeProviderAdapter("openai");
+        auto *api = new FakeProviderAdapter("openai-api");
+        UsageController controller(QList<ProviderAdapter *>{plan, api});
+        controller.setAutoRefresh(false);
+        controller.refresh();
+        api->succeed({{"id", "openai-api"}, {"configured", false}});
+        plan->succeed({{"id", "openai"}, {"name", "OpenAI"}});
+        QSignalSpy changed(&controller, &UsageController::snapshotChanged);
+        controller.refresh();
+        plan->fail("Plan refresh failed");
+        api->succeed({{"id", "openai-api"}, {"configured", false}});
+        QCOMPARE(changed.count(), 0);
+        QCOMPARE(controller.providers().size(), 1);
+        QVERIFY(!controller.error().isEmpty());
+    }
+
     void exposesApiOnlyAfterConfigurationWithoutDisplacingOtherProviders()
     {
         auto *claude = new FakeProviderAdapter("claude");

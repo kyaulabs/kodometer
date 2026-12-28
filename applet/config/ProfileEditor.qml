@@ -20,7 +20,7 @@ ColumnLayout {
     spacing: Kirigami.Units.smallSpacing
 
     QQC2.Label {
-        text: root.providerName
+        text: root.providerId === "openai" ? qsTr("Plan profile") : qsTr("Profile")
         font.bold: true
     }
 
@@ -56,63 +56,77 @@ ColumnLayout {
         }
 
         QQC2.Button {
+            id: manage
+            checkable: true
+            text: checked ? qsTr("Done") : qsTr("Manage…")
+        }
+    }
+
+    ColumnLayout {
+        Layout.fillWidth: true
+        visible: manage.checked
+        QQC2.Button {
             objectName: root.providerId + "-profile-remove"
-            text: qsTr("Remove")
+            text: qsTr("Remove profile")
+            QQC2.ToolTip.visible: hovered || activeFocus
+            QQC2.ToolTip.text: qsTr("Keeps the credential files. Apply to save changes.")
             enabled: root.profileModel.valid && root.profileData.selectedId !== "default"
             onClicked: root.profileModel.removeProfile(root.providerId, root.profileData.selectedId)
         }
-    }
 
-    QQC2.Label {
-        Layout.fillWidth: true
-        text: root.selected.directory || qsTr(
-                  "Use environment overrides and the standard credential location.")
-        textFormat: Text.PlainText
-        wrapMode: Text.WrapAnywhere
-    }
-
-    QQC2.TextField {
-        id: name
-        objectName: root.providerId + "-profile-name"
-        Layout.fillWidth: true
-        placeholderText: qsTr("Profile name, such as Work")
-        maximumLength: 64
-        Accessible.name: qsTr("New %1 profile name").arg(root.providerName)
-        enabled: root.profileModel.valid
-    }
-
-    RowLayout {
-        Layout.fillWidth: true
+        QQC2.Label {
+            Layout.fillWidth: true
+            text: root.selected.directory || qsTr("Default credential folder")
+            textFormat: Text.PlainText
+            wrapMode: Text.WrapAnywhere
+        }
 
         QQC2.TextField {
-            id: directory
-            objectName: root.providerId + "-profile-directory"
+            id: name
+            objectName: root.providerId + "-profile-name"
             Layout.fillWidth: true
-            placeholderText: qsTr("Absolute credential folder path")
-            maximumLength: 4096
-            Accessible.name: qsTr("New %1 credential folder").arg(root.providerName)
+            placeholderText: qsTr("Profile name, such as Work")
+            maximumLength: 64
+            Accessible.name: qsTr("New %1 profile name").arg(root.providerName)
             enabled: root.profileModel.valid
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+
+            QQC2.TextField {
+                id: directory
+                objectName: root.providerId + "-profile-directory"
+                Layout.fillWidth: true
+                placeholderText: qsTr("Folder containing %1").arg(root.providerId === "openai"
+                                                                  ? "auth.json" : root.providerId
+                                                                    === "gemini"
+                                                                    ? "oauth_creds.json" :
+                                                                      ".credentials.json")
+                maximumLength: 4096
+                Accessible.name: qsTr("New %1 credential folder").arg(root.providerName)
+                enabled: root.profileModel.valid
+            }
+
+            QQC2.Button {
+                text: qsTr("Browse…")
+                enabled: root.profileModel.valid
+                onClicked: folderDialog.open()
+            }
         }
 
         QQC2.Button {
-            text: qsTr("Browse…")
+            objectName: root.providerId + "-profile-add"
+            text: qsTr("Add and select")
             enabled: root.profileModel.valid
-            onClicked: folderDialog.open()
-        }
-    }
-
-    QQC2.Button {
-        objectName: root.providerId + "-profile-add"
-        text: qsTr("Add and select")
-        enabled: root.profileModel.valid
-        onClicked: {
-            if (root.profileModel.addProfile(root.providerId, name.text, directory.text)) {
-                name.clear()
-                directory.clear()
+            onClicked: {
+                if (root.profileModel.addProfile(root.providerId, name.text, directory.text)) {
+                    name.clear()
+                    directory.clear()
+                }
             }
         }
     }
-
     FolderDialog {
         id: folderDialog
         title: qsTr("Choose %1 credential folder").arg(root.providerName)

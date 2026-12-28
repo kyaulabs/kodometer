@@ -14,7 +14,16 @@ Item {
     property bool showIdleWindows: false
     property bool fillRemaining: true
     property bool openaiTabbed: true
+    property bool compact: false
+    readonly property bool pickerVisible: compact && navigation.displayedProviders.length > 1
+    readonly property string timestamp: !navigation.displayedProviders.length ? "" :
+                                                                                navigation.overviewSelected
+                                                                                ? generatedAt :
+                                                                                  pageLoader.page
+                                                                                  ?.updatedAt || ""
     property int clockTick: 0
+    property date today: new Date()
+    onClockTickChanged: today = new Date()
     property string generatedAt
     property string error
     property string profileError
@@ -57,30 +66,60 @@ Item {
             id: brand
         }
 
-        Image {
-            id: wordmark
-            objectName: "headerWordmark"
-            // The supplied SVG has 32 units above its ink and 43 below (of 300).
-            transform: Translate {
-                y: wordmark.paintedHeight * 11 / 600
-            }
+        RowLayout {
+            Layout.fillWidth: true
             Layout.topMargin: -Kirigami.Units.smallSpacing
             Layout.bottomMargin: Kirigami.Units.smallSpacing
-            Layout.alignment: Qt.AlignHCenter
-            Layout.preferredWidth: Kirigami.Units.gridUnit * 10
-            Layout.preferredHeight: Kirigami.Units.gridUnit * 2.5
-            source: brand.wordmark
-            fillMode: Image.PreserveAspectFit
-            sourceSize.width: Math.ceil(width * Screen.devicePixelRatio)
-            sourceSize.height: Math.ceil(height * Screen.devicePixelRatio)
-            Accessible.role: Accessible.Graphic
-            Accessible.name: qsTr("Kodometer")
+
+            Item {
+                Layout.fillWidth: true
+                visible: !root.pickerVisible
+            }
+            Image {
+                id: wordmark
+                objectName: "headerWordmark"
+                // The supplied SVG has 32 units above its ink and 43 below (of 300).
+                transform: Translate {
+                    y: wordmark.paintedHeight * 11 / 600
+                }
+                Layout.alignment: root.pickerVisible ? Qt.AlignLeft : Qt.AlignHCenter
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 7
+                Layout.preferredHeight: Math.round(Kirigami.Units.gridUnit * 2.25)
+                source: brand.wordmark
+                fillMode: Image.PreserveAspectFit
+                sourceSize.width: Math.ceil(width * Screen.devicePixelRatio)
+                sourceSize.height: Math.ceil(height * Screen.devicePixelRatio)
+                Accessible.role: Accessible.Graphic
+                Accessible.name: qsTr("Kodometer")
+            }
+            Item {
+                Layout.fillWidth: true
+            }
+            QQC2.ComboBox {
+                objectName: "compactProviderPicker"
+                visible: root.pickerVisible
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 8
+                Layout.minimumWidth: 0
+                Accessible.name: qsTr("Provider")
+                model: root.pickerVisible ? [qsTr("Overview")].concat(
+                                                root.navigation.displayedProviders.map(p => p.name
+                                                                                            || p.id)) :
+                                            []
+                currentIndex: root.pickerVisible ? root.navigation.selectedTabIndex : -1
+                onActivated: index => {
+                    if (index === 0)
+                        root.navigation.selectOverview()
+                    else if (root.navigation.displayedProviders[index - 1])
+                        root.navigation.selectProvider(root.navigation.displayedProviders[index
+                                                                                          - 1].id)
+                }
+            }
         }
 
         ProviderTabs {
             objectName: "popupProviderTabs"
             Layout.fillWidth: true
-            visible: providers.length > 0
+            visible: !root.compact && providers.length > 1
             providers: root.navigation.displayedProviders
             overviewVisible: providers.length > 1
             selectedIndex: root.navigation.selectedTabIndex
@@ -111,6 +150,7 @@ Item {
             Layout.preferredHeight: Kirigami.Units.gridUnit * 10
             visible: root.navigation.displayedProviders.length === 0
             Item {
+                Layout.fillWidth: true
                 Layout.fillHeight: true
             }
             Kirigami.Icon {
@@ -160,6 +200,9 @@ Item {
             type: Kirigami.MessageType.Warning
         }
 
+        Kirigami.Separator {
+            Layout.fillWidth: true
+        }
         RowLayout {
             objectName: "popupFooter"
             Layout.fillWidth: true
@@ -194,8 +237,25 @@ Item {
             }
             QQC2.Label {
                 Layout.fillWidth: true
-                text: root.generatedAt ? qsTr("Snapshot %1").arg(root.generatedAt) : ""
-                color: Kirigami.Theme.disabledTextColor
+                readonly property date stamp: new Date(root.timestamp)
+                text: {
+                    if (!root.timestamp || isNaN(stamp.getTime()))
+                        return ""
+                    const format = stamp.toDateString() === root.today.toDateString() ? "hh:mm" :
+                                                                                        "MMM d hh:mm"
+
+                    const time = Qt.formatDateTime(stamp, format)
+                    return root.error ? qsTr("Last data %1").arg(time) : qsTr("Updated %1").arg(
+                                            time)
+                }
+                horizontalAlignment: Text.AlignHCenter
+                QQC2.ToolTip.text: root.timestamp
+                QQC2.ToolTip.visible: hover.hovered && root.timestamp.length > 0
+                HoverHandler {
+                    id: hover
+                }
+                color: Kirigami.Theme.textColor
+                opacity: 0.75
                 font: Kirigami.Theme.smallFont
                 elide: Text.ElideRight
             }
@@ -228,7 +288,7 @@ Item {
         }
         QQC2.Label {
             text: qsTr(
-                      "Deletes recorded quota history for all providers, profiles, and accounts. Credentials, preferences, and provider-reported billing history are unchanged. Later successful refreshes start new observations.")
+                      "This clears every provider, profile and account. Billing history and credentials are unchanged.")
             width: Math.max(0, Math.min(root.width - Kirigami.Units.gridUnit * 4,
                                         Kirigami.Units.gridUnit * 18))
             wrapMode: Text.WordWrap
@@ -240,6 +300,7 @@ Item {
         OverviewPage {
             maximumContentHeight: root.pageHeightLimit
             providers: root.navigation.displayedProviders
+            compact: root.compact
             showIdleWindows: root.showIdleWindows
             fillRemaining: root.fillRemaining
             onProviderSelected: providerId => root.navigation.selectProvider(providerId)
@@ -250,6 +311,8 @@ Item {
         ProviderDetails {
             maximumContentHeight: root.pageHeightLimit
             provider: root.navigation.selectedProvider
+            compact: root.compact
+            showName: !root.pickerVisible
             openaiTabbed: root.openaiTabbed
             switching: root.switching
             quotaHistory: root.quotaHistory

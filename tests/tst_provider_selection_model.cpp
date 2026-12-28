@@ -172,7 +172,15 @@ void ProviderSelectionModelTest::avoidsRedundantSignals()
     model.selectOverview();
 
     QCOMPARE(providersSpy.count(), 1);
-    QCOMPARE(selectionSpy.count(), 0);
+    // The overview is selected throughout, but its tab index changes from -1 to 0.
+    QCOMPARE(selectionSpy.count(), 1);
+    // Reordering the same providers doesn't move the Overview tab.
+    model.setProviders({values.last(), values.first()});
+    QCOMPARE(model.selectedTabIndex(), 0);
+    QCOMPARE(selectionSpy.count(), 1);
+    model.setProviders({});
+    QCOMPARE(selectionSpy.count(), 2);
+    QCOMPARE(model.selectedTabIndex(), -1);
 }
 
 QTEST_GUILESS_MAIN(ProviderSelectionModelTest)

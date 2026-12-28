@@ -156,6 +156,7 @@ PlasmoidItem {
         clockTick: root.clockTick
         showIdleWindows: Plasmoid.configuration.showIdleWindows
         fillRemaining: Plasmoid.configuration.quotaBarsRemaining
+        compact: Plasmoid.configuration.compactPopup
         openaiTabbed: Plasmoid.configuration.openaiTabbed
         onRefreshRequested: {
             credentialStore.open()

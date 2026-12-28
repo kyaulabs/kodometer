@@ -17,7 +17,32 @@ TestCase {
         }
     }
 
-    function test_scrollsFromTopToLastProvider() {
+    function test_layoutAndProviderNavigationAreIndependent() {
+        const page = createTemporaryObject(settingsComponent, this, {
+                                               width: 640,
+                                               height: 620
+                                           })
+        const layout = findChild(page, "popupLayout")
+        verify(layout)
+        compare(layout.currentIndex, 0)
+        compare(page.cfg_compactPopup, false)
+        layout.activated(1)
+        compare(layout.currentIndex, 1)
+        compare(page.cfg_compactPopup, true)
+        compare(page.cfg_panelDonutCharts, false)
+        compare(page.cfg_openaiTabbed, true)
+        findChild(page, "settings-openai").click()
+        tryCompare(page, "providerId", "openai")
+        verify(findChild(page, "showOpenAISpark").visible)
+        verify(!layout.visible)
+        findChild(page, "settings-claude").click()
+        verify(!findChild(page, "showOpenAISpark").visible)
+        compare(page.cfg_compactPopup, true)
+        page.cfg_compactPopup = false
+        compare(layout.currentIndex, 0)
+    }
+
+    function test_scrollsAndSwitchesProviderOnSmallScreens() {
         const page = createTemporaryObject(settingsComponent, this, {
                                                width: 420,
                                                height: 280
@@ -25,7 +50,7 @@ TestCase {
         verify(page.flickable, "General must own a scrolling viewport")
         const flick = page.flickable
         tryVerify(() => flick.contentHeight > flick.height)
-        const scrollBar = page.contentItem.ScrollBar.vertical
+        const scrollBar = page.scrollView.ScrollBar.vertical
         verify(scrollBar)
         compare(scrollBar.policy, ScrollBar.AlwaysOn)
         verify(scrollBar.size < 1)
@@ -42,8 +67,13 @@ TestCase {
                   scrollBar.height * (1 - scrollBar.size))
         tryVerify(() => flick.contentY > flick.originY)
         flick.contentY = flick.contentHeight - flick.height + flick.originY
+        const picker = findChild(page, "settingsPicker")
+        verify(picker.visible)
+        const index = page.providers.findIndex(p => p.id === "openrouter") + 1
+        picker.currentIndex = index
+        picker.activated(index)
         const last = findChild(page, "provider-openrouter")
-        tryVerify(() => last.mapToItem(page, 0, 0).y < page.height)
+        tryVerify(() => last.visible && last.mapToItem(page, 0, 0).y < page.height)
         last.click()
         verify(page.cfg_disabledProviders.includes("openrouter"))
         page.height = flick.contentHeight + 100
@@ -96,8 +126,9 @@ TestCase {
         compare(page.cfg_hiddenQuotaWindows.length, 0)
         findChild(page, "showOpenAISpark").click()
         compare(page.cfg_showOpenAISpark, true)
-        findChild(page, "quotaBarsRemaining").click()
+        findChild(page, "quotaBarsUsed").click()
         compare(page.cfg_quotaBarsRemaining, false)
+        findChild(page, "settings-openai").click()
         page.cfg_quotaWindowCatalog = JSON.stringify([
                                                          {
                                                              key: "openai/session",
@@ -107,8 +138,9 @@ TestCase {
                                                      ])
         const window = findChild(page, "quota-window-openai/session")
         verify(window)
+        tryVerify(() => window.visible && window.width > 0)
         compare(window.contentItem.textFormat, Text.PlainText)
-        compare(window.contentItem.text, "OpenAI — <b>Session</b>")
+        compare(window.contentItem.text, "<b>Session</b>")
         window.click()
         compare(page.cfg_hiddenQuotaWindows[0], "openai/session")
         window.click()

@@ -4,142 +4,164 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import plasma.applet.org.kyaulabs.kodometer as Private
 
-Kirigami.ScrollablePage {
+ColumnLayout {
     id: root
-
-    title: qsTr("Provider credentials")
-
-    readonly property list<var> credentials: [
-        {
-            "name": qsTr("OpenAI organization Admin API key"),
-            "key": "OPENAI_ADMIN_KEY"
-        },
-        {
-            "name": qsTr("DeepSeek API key"),
-            "key": "DEEPSEEK_API_KEY"
-        },
-        {
-            "name": qsTr("Kimi Code API key"),
-            "key": "KIMI_CODE_API_KEY"
-        },
-        {
-            "name": qsTr("OpenRouter API key"),
-            "key": "OPENROUTER_API_KEY"
-        },
-        {
-            "name": qsTr("OpenRouter Management API key"),
-            "key": "OPENROUTER_MANAGEMENT_API_KEY"
-        },
-        {
-            "name": qsTr("xAI Management API key"),
-            "key": "XAI_MANAGEMENT_API_KEY"
-        },
-        {
-            "name": qsTr("z.ai API key"),
-            "key": "Z_AI_API_KEY"
-        }
-    ]
-
-    Private.KWalletCredentialStore {
-        id: credentialStore
+    required property var credentialStore
+    required property string providerId
+    readonly property var credentials: ({
+                                            openai: [
+                                                {
+                                                    name: qsTr("Organization Admin key"),
+                                                    key: "OPENAI_ADMIN_KEY"
+                                                }
+                                            ],
+                                            deepseek: [
+                                                {
+                                                    name: qsTr("API key"),
+                                                    key: "DEEPSEEK_API_KEY"
+                                                }
+                                            ],
+                                            kimi: [
+                                                {
+                                                    name: qsTr("API key"),
+                                                    key: "KIMI_CODE_API_KEY"
+                                                }
+                                            ],
+                                            openrouter: [
+                                                {
+                                                    name: qsTr("API key"),
+                                                    key: "OPENROUTER_API_KEY"
+                                                },
+                                                {
+                                                    name: qsTr("Management key"),
+                                                    key: "OPENROUTER_MANAGEMENT_API_KEY"
+                                                }
+                                            ],
+                                            xai: [
+                                                {
+                                                    name: qsTr("Management key"),
+                                                    key: "XAI_MANAGEMENT_API_KEY"
+                                                }
+                                            ],
+                                            zai: [
+                                                {
+                                                    name: qsTr("API key"),
+                                                    key: "Z_AI_API_KEY"
+                                                }
+                                            ]
+                                        })
+    spacing: Kirigami.Units.largeSpacing
+    QQC2.Label {
+        visible: root.providerId !== "openai"
+        text: qsTr("Default · KWallet")
+        font.bold: true
     }
-
-    Component.onCompleted: credentialStore.open()
-
-    ColumnLayout {
-        width: parent.width
-        spacing: Kirigami.Units.largeSpacing
-
-        Kirigami.InlineMessage {
+    Repeater {
+        model: root.credentials[root.providerId] || []
+        delegate: ColumnLayout {
+            id: row
+            required property var modelData
+            readonly property bool configured: root.credentialStore.configuredKeys.includes(
+                                                   modelData.key)
+            property bool removing: false
             Layout.fillWidth: true
-            visible: true
-            type: Kirigami.MessageType.Information
-            text: qsTr(
-                      "These are Default credentials stored in KDE Wallet. Non-empty matching environment variables take precedence. Configure named DeepSeek, Kimi Code, OpenRouter, and xAI accounts on the KWallet accounts page.")
-        }
-
-        Kirigami.InlineMessage {
-            Layout.fillWidth: true
-            visible: credentialStore.error.length > 0
-            type: Kirigami.MessageType.Error
-            text: credentialStore.error
-
-            actions: [
-                Kirigami.Action {
-                    text: qsTr("Retry")
-                    icon.name: "view-refresh"
-                    onTriggered: credentialStore.open()
+            function reset() {
+                field.clear()
+                edit.checked = false
+                removing = false
+            }
+            onVisibleChanged: if (!visible)
+                                  reset()
+            Connections {
+                target: root.credentialStore
+                function onReadyChanged() {
+                    if (!root.credentialStore.ready)
+                        row.reset()
                 }
-            ]
-        }
-
-        QQC2.BusyIndicator {
-            Layout.alignment: Qt.AlignHCenter
-            visible: credentialStore.busy
-            running: visible
-        }
-
-        Repeater {
-            model: root.credentials
-
-            delegate: ColumnLayout {
-                id: credentialRow
-
-                required property var modelData
+            }
+            RowLayout {
                 Layout.fillWidth: true
-                spacing: Kirigami.Units.smallSpacing
-
-                readonly property bool configured: credentialStore.configuredKeys.includes(
-                                                       modelData.key)
-
                 QQC2.Label {
-                    text: credentialRow.modelData.name
-                    font.bold: true
-                }
-
-                RowLayout {
+                    text: row.modelData.name
                     Layout.fillWidth: true
-
-                    QQC2.TextField {
-                        id: secretField
-                        Layout.fillWidth: true
-                        enabled: credentialStore.ready
-                        echoMode: TextInput.Password
-                        inputMethodHints: Qt.ImhHiddenText | Qt.ImhSensitiveData
-                        placeholderText: credentialRow.configured ? qsTr("Stored in KWallet") : qsTr(
-                                                                        "Enter API key")
-                        onAccepted: saveButton.clicked()
-                    }
-
-                    QQC2.Button {
-                        id: saveButton
-                        text: credentialRow.configured ? qsTr("Replace") : qsTr("Save")
-                        enabled: credentialStore.ready && secretField.text.length > 0
-                        onClicked: {
-                            if (credentialStore.saveSecret(credentialRow.modelData.key,
-                                                           secretField.text)) {
-                                secretField.clear()
-                            }
-                        }
-                    }
-
-                    QQC2.Button {
-                        text: qsTr("Remove")
-                        enabled: credentialStore.ready && credentialRow.configured
-                        onClicked: credentialStore.removeSecret(credentialRow.modelData.key)
+                    wrapMode: Text.Wrap
+                }
+                QQC2.Label {
+                    visible: row.configured
+                    text: qsTr("In KWallet")
+                    font: Kirigami.Theme.smallFont
+                }
+                QQC2.Button {
+                    id: edit
+                    objectName: "edit-" + row.modelData.key
+                    enabled: root.credentialStore.ready
+                    checkable: true
+                    text: checked ? qsTr("Cancel") : row.configured ? qsTr("Edit key…") : qsTr(
+                                                                          "Add key…")
+                    onClicked: {
+                        if (checked)
+                            field.forceActiveFocus()
+                        else
+                            row.reset()
                     }
                 }
             }
-        }
-
-        QQC2.Label {
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            color: Kirigami.Theme.disabledTextColor
-            text: qsTr(
-                      "xAI still requires XAI_TEAM_ID. z.ai region, scope, organization, and project selectors remain environment-based settings.")
+            QQC2.TextField {
+                id: field
+                Layout.fillWidth: true
+                objectName: "draft-" + row.modelData.key
+                visible: edit.checked && !row.removing
+                enabled: root.credentialStore.ready
+                echoMode: TextInput.Password
+                inputMethodHints: Qt.ImhHiddenText | Qt.ImhSensitiveData
+                maximumLength: 65536
+                placeholderText: qsTr("Enter a new key")
+                Accessible.name: row.modelData.name
+                onAccepted: if (save.enabled)
+                                save.clicked()
+            }
+            QQC2.Label {
+                visible: edit.checked
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: row.removing ? qsTr("Remove this key from KWallet for all widgets?") : qsTr(
+                                         "Saved immediately for all widgets. Environment values take precedence.")
+                font: Kirigami.Theme.smallFont
+            }
+            QQC2.Label {
+                visible: edit.checked && (root.providerId === "xai" || root.providerId === "zai")
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: root.providerId === "xai" ? qsTr("Default requires XAI_TEAM_ID.") : qsTr(
+                                                      "Default uses the environment for region, scope and team settings.")
+            }
+            RowLayout {
+                visible: edit.checked
+                QQC2.Button {
+                    id: save
+                    visible: !row.removing
+                    text: row.configured ? qsTr("Replace key") : qsTr("Save key")
+                    enabled: root.credentialStore.ready && field.text.length > 0
+                    onClicked: {
+                        if (root.credentialStore.saveSecret(row.modelData.key, field.text))
+                            row.reset()
+                    }
+                }
+                QQC2.Button {
+                    objectName: "remove-" + row.modelData.key
+                    visible: row.configured
+                    text: row.removing ? qsTr("Confirm removal") : qsTr("Remove…")
+                    enabled: root.credentialStore.ready
+                    onClicked: {
+                        field.clear()
+                        if (!row.removing)
+                            row.removing = true
+                        else if (root.credentialStore.removeSecret(row.modelData.key))
+                            row.reset()
+                    }
+                }
+            }
         }
     }
 }

@@ -16,10 +16,17 @@ PaginatedPage {
     property bool showIdleWindows: false
     property bool fillRemaining: true
     property bool openaiTabbed: true
+    property bool compact: false
+    property bool showName: true
     property int openaiSection: 0
     readonly property bool isOpenAI: providerId === "openai"
-    readonly property bool planVisible: !isOpenAI || !openaiTabbed || openaiSection === 0
-    readonly property bool apiVisible: isOpenAI && (!openaiTabbed || openaiSection === 1)
+    readonly property bool apiOnly: isOpenAI && !!provider.apiOnly
+    readonly property bool serviceTabs: isOpenAI && openaiTabbed && !apiOnly && !!apiData.configured
+    readonly property bool planVisible: !apiOnly && (!serviceTabs || openaiSection === 0)
+    readonly property bool apiVisible: isOpenAI && !!apiData.configured && (!serviceTabs
+                                                                            || openaiSection === 1)
+    readonly property string updatedAt: (planVisible ? provider.updatedAt : apiData.updatedAt) || ""
+    onOpenaiSectionChanged: currentPage = 0
     readonly property var apiData: provider.api || ({})
     readonly property var apiCost: apiData.cost || ({})
     property var quotaHistory: null
@@ -39,6 +46,9 @@ PaginatedPage {
                                                                          => root.showIdleWindows ||
                                                                             !windowData.idle) : []
     readonly property var identity: planVisible ? provider.identity || ({}) : ({})
+    readonly property string profileText: planVisible ? [provider.profileName, identity.plan,
+                                                         identity.accountEmail].filter(Boolean).join(
+                                                            " · ") : ""
     readonly property var statusData: planVisible ? provider.status || ({}) : ({})
     readonly property var credits: planVisible ? provider.credits || ({}) : ({})
     readonly property var cost: planVisible ? provider.cost || ({}) : ({})
@@ -70,30 +80,33 @@ PaginatedPage {
         RowLayout {
             Layout.fillWidth: true
 
-            ProviderIcon {
-                Layout.preferredWidth: Kirigami.Units.iconSizes.medium
-                Layout.preferredHeight: Layout.preferredWidth
-                providerId: String(root.provider.id || "")
-            }
-
-            ColumnLayout {
+            visible: root.showName || root.serviceTabs || !!root.statusData.label || root.apiOnly
+            QQC2.Label {
                 Layout.fillWidth: true
-                spacing: 0
-
-                QQC2.Label {
-                    Layout.fillWidth: true
-                    text: root.provider.name || root.provider.id
-                    textFormat: Text.PlainText
-                    font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.35
-                    font.bold: true
-                    elide: Text.ElideRight
+                text: root.apiOnly ? qsTr("OpenAI API") : root.showName ? root.provider.name
+                                                                          || root.providerId :
+                                                                          root.profileText
+                textFormat: Text.PlainText
+                font.pointSize: Kirigami.Theme.defaultFont.pointSize * (root.showName
+                                                                        || root.apiOnly ? 1.35 : 1)
+                font.bold: root.showName || root.apiOnly
+                elide: Text.ElideRight
+            }
+            QQC2.TabBar {
+                objectName: "openaiServiceTabs"
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 9.5
+                Layout.maximumWidth: root.width
+                visible: root.serviceTabs
+                currentIndex: root.openaiSection
+                onCurrentIndexChanged: {
+                    if (currentIndex >= 0)
+                        root.openaiSection = currentIndex
                 }
-
-                QQC2.Label {
-                    visible: Boolean(root.provider.updatedAt)
-                    text: qsTr("Updated %1").arg(root.provider.updatedAt || "")
-                    color: Kirigami.Theme.disabledTextColor
-                    font: Kirigami.Theme.smallFont
+                QQC2.TabButton {
+                    text: qsTr("Plan")
+                }
+                QQC2.TabButton {
+                    text: qsTr("API")
                 }
             }
 
@@ -115,28 +128,6 @@ PaginatedPage {
             }
         }
 
-        QQC2.TabBar {
-            objectName: "openaiServiceTabs"
-            Layout.fillWidth: true
-            visible: root.isOpenAI && root.openaiTabbed
-            currentIndex: root.openaiSection
-            onCurrentIndexChanged: root.openaiSection = currentIndex
-            QQC2.TabButton {
-                text: qsTr("Plan")
-            }
-            QQC2.TabButton {
-                text: qsTr("API")
-            }
-        }
-
-        QQC2.Label {
-            objectName: "openaiPlanUnavailable"
-            Layout.fillWidth: true
-            visible: root.isOpenAI && root.planVisible && Boolean(root.provider.apiOnly)
-            text: qsTr("No plan usage available. Configure a Codex login in OpenAI OAuth profiles.")
-            wrapMode: Text.WordWrap
-        }
-
         QQC2.Label {
             objectName: "pendingAccountUsage"
             Layout.fillWidth: true
@@ -149,8 +140,10 @@ PaginatedPage {
         QQC2.Label {
             objectName: "selectedOAuthProfile"
             Layout.fillWidth: true
-            visible: root.planVisible && Boolean(root.provider.profileName)
-            text: qsTr("Profile: %1").arg(root.provider.profileName || "")
+            visible: text.length > 0 && (root.showName || (!root.serviceTabs &&
+                                                           !root.statusData.label))
+            text: root.profileText
+            opacity: 0.8
             textFormat: Text.PlainText
             wrapMode: Text.WordWrap
         }
@@ -164,26 +157,6 @@ PaginatedPage {
             wrapMode: Text.WordWrap
         }
 
-        Kirigami.Separator {
-            Layout.fillWidth: true
-            visible: Boolean(root.identity.accountEmail || root.identity.plan)
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            visible: Boolean(root.identity.accountEmail || root.identity.plan)
-
-            QQC2.Label {
-                Layout.fillWidth: true
-                text: root.identity.accountEmail || qsTr("Account")
-                elide: Text.ElideMiddle
-            }
-            QQC2.Label {
-                text: root.identity.plan || ""
-                color: Kirigami.Theme.disabledTextColor
-            }
-        }
-
         QQC2.Label {
             objectName: "bankedResets"
             Layout.fillWidth: true
@@ -193,17 +166,25 @@ PaginatedPage {
             wrapMode: Text.WordWrap
         }
 
-        Repeater {
-            model: root.windows
-
-            delegate: WindowRow {
-                required property var modelData
-
-                Layout.fillWidth: true
-                windowData: modelData
-                fillRemaining: root.fillRemaining
-                accentColor: root.accentColor
-                clockTick: root.clockTick
+        GridLayout {
+            Layout.fillWidth: true
+            visible: root.windows.length > 0
+            columns: root.compact && root.windows.length > 1 && root.width
+                     >= Kirigami.Units.gridUnit * 14 ? 2 : 1
+            rowSpacing: Kirigami.Units.largeSpacing * 1.5
+            columnSpacing: Kirigami.Units.largeSpacing
+            Repeater {
+                model: root.windows
+                delegate: WindowRow {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    windowData: modelData
+                    compact: root.compact
+                    fillRemaining: root.fillRemaining
+                    accentColor: root.accentColor
+                    clockTick: root.clockTick
+                }
             }
         }
 
@@ -239,7 +220,7 @@ PaginatedPage {
 
                     Layout.fillWidth: true
                     provider: modelData
-                    windowLimit: 0
+                    compact: root.compact
                     showIdleWindows: root.showIdleWindows
                     fillRemaining: root.fillRemaining
                     badgeText: modelData.active ? qsTr("Active") : ""
@@ -325,7 +306,12 @@ PaginatedPage {
             }
         }
 
+        Kirigami.Separator {
+            Layout.fillWidth: true
+            visible: historyChart.visible && !root.compact
+        }
         QuotaHistoryChart {
+            id: historyChart
             objectName: "quotaHistoryChart"
             Layout.fillWidth: true
             visible: ["openai", "claude", "gemini", "kimi", "zai"].includes(String(
@@ -347,30 +333,74 @@ PaginatedPage {
             visible: root.apiVisible
             spacing: Kirigami.Units.smallSpacing
 
-            QQC2.Label {
-                text: qsTr("OpenAI API Platform")
-                font.bold: true
-            }
-            QQC2.Label {
+            RowLayout {
                 Layout.fillWidth: true
-                visible: !root.apiData.configured
-                text: qsTr(
-                          "Store an organization Admin API key in Provider credentials to view spending. Plan credentials and ordinary API keys cannot provide organization costs.")
-                wrapMode: Text.WordWrap
+                visible: metrics.visible
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    text: root.planVisible ? qsTr("API · Month to date") : qsTr("Month to date")
+                    font.bold: true
+                    wrapMode: Text.Wrap
+                }
+                QQC2.Label {
+                    visible: !!root.apiCost.historyEndDate
+                    text: {
+                        if (!visible)
+                            return ""
+                        const date = new Date(root.apiCost.historyEndDate + "T12:00:00")
+                        return qsTr("%1 1–%2 UTC").arg(Qt.formatDate(date, "MMM")).arg(date.getDate(
+                                                                                           ))
+
+                    }
+                    font: Kirigami.Theme.smallFont
+                    opacity: 0.8
+                }
             }
-            QQC2.Label {
-                objectName: "openaiMonthToDate"
-                visible: root.apiCost.monthToDateUSD !== undefined
-                text: qsTr("Month to date (reported): %1").arg(
-                          Private.PresentationFormatter.usdLabel(Number(root.apiCost.monthToDateUSD
-                                                                        || 0)))
-            }
-            QQC2.Label {
-                objectName: "openaiCachedInput"
-                visible: root.apiData.usage?.cachedInputPercent !== undefined
-                text: qsTr("Cached input (month to date): %1%").arg(Number(root.apiData.usage
-                                                                           ?.cachedInputPercent
-                                                                           || 0).toFixed(1))
+            QQC2.Frame {
+                id: metrics
+                visible: root.apiCost.monthToDateUSD !== undefined || root.apiData.usage
+                         ?.cachedInputPercent !== undefined
+                Layout.fillWidth: true
+                contentItem: RowLayout {
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        visible: root.apiCost.monthToDateUSD !== undefined
+                        QQC2.Label {
+                            text: qsTr("Spend")
+                            opacity: 0.8
+                        }
+                        QQC2.Label {
+                            objectName: "openaiMonthToDate"
+                            text: Private.PresentationFormatter.usdLabel(Number(
+                                                                             root.apiCost.monthToDateUSD
+                                                                             || 0))
+                            font.bold: true
+                            font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.5
+                        }
+                    }
+                    Kirigami.Separator {
+                        Layout.fillHeight: true
+                        visible: root.apiCost.monthToDateUSD !== undefined && root.apiData.usage
+                                 ?.cachedInputPercent !== undefined
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        visible: root.apiData.usage?.cachedInputPercent !== undefined
+                        QQC2.Label {
+                            text: qsTr("Cached input")
+                            opacity: 0.8
+                        }
+                        QQC2.Label {
+                            objectName: "openaiCachedInput"
+                            text: qsTr("%1%").arg(Number(root.apiData.usage?.cachedInputPercent
+                                                         || 0).toFixed(1))
+                            font.bold: true
+                            font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.5
+                        }
+                    }
+                }
             }
             CostHistory {
                 objectName: "openaiApiHistory"
@@ -391,7 +421,7 @@ PaginatedPage {
         ProviderActionRow {
             objectName: "providerActionRow"
             Layout.fillWidth: true
-            providerId: String(root.provider.id || "")
+            providerId: root.apiVisible && !root.planVisible ? "openai-api" : root.providerId
             region: String(root.provider.region || "")
         }
 
@@ -400,15 +430,6 @@ PaginatedPage {
             visible: root.errorText.length > 0 || Boolean(root.provider.accountsError)
             type: Kirigami.MessageType.Error
             text: root.errorText || root.provider.accountsError || ""
-        }
-
-        QQC2.Label {
-            Layout.fillWidth: true
-            visible: root.planVisible && Boolean(root.provider.source)
-            text: root.provider.source || ""
-            horizontalAlignment: Text.AlignRight
-            color: Kirigami.Theme.disabledTextColor
-            font: Kirigami.Theme.smallFont
         }
     }
 }

@@ -11,7 +11,7 @@ PaginatedPage {
     property var providers: []
     property bool showIdleWindows: false
     property bool fillRemaining: true
-    readonly property int visibleProviderCount: providers.length
+    property bool compact: false
 
     signal providerSelected(string providerId)
 
@@ -23,21 +23,25 @@ PaginatedPage {
         width: root.width
         spacing: Kirigami.Units.smallSpacing
 
-        QQC2.Label {
+        RowLayout {
             Layout.fillWidth: true
-            text: qsTr("Overview")
-            font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.35
-            font.bold: true
-        }
-
-        QQC2.Label {
-            Layout.fillWidth: true
-            text: qsTr("Quota across %n provider(s)", "", root.providers.length)
-            color: Kirigami.Theme.disabledTextColor
+            Layout.margins: Kirigami.Units.smallSpacing
+            QQC2.Label {
+                Layout.fillWidth: true
+                text: root.compact ? qsTr("Remaining") : qsTr("Overview")
+                font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.35
+                font.bold: true
+            }
+            QQC2.Label {
+                visible: !root.compact && root.providers.some(p => p.windows?.length)
+                text: root.fillRemaining ? qsTr("Remaining") : qsTr("Used")
+                opacity: 0.75
+                font: Kirigami.Theme.smallFont
+            }
         }
 
         Repeater {
-            model: root.providers.slice(0, root.visibleProviderCount)
+            model: root.providers
 
             delegate: ProviderSummary {
                 required property var modelData
@@ -45,20 +49,11 @@ PaginatedPage {
 
                 Layout.fillWidth: true
                 provider: modelData
+                compact: root.compact
                 showIdleWindows: root.showIdleWindows
                 fillRemaining: root.fillRemaining
                 onClicked: root.providerSelected(modelData.id)
             }
-        }
-
-        QQC2.Label {
-            Layout.fillWidth: true
-            visible: root.providers.length > root.visibleProviderCount
-            text: qsTr("%1 more providers available in the tabs").arg(root.providers.length
-                                                                      - root.visibleProviderCount)
-            color: Kirigami.Theme.disabledTextColor
-            horizontalAlignment: Text.AlignHCenter
-            font: Kirigami.Theme.smallFont
         }
     }
 }

@@ -60,24 +60,27 @@ ColumnLayout {
         Layout.fillWidth: true
         QQC2.Label {
             Layout.fillWidth: true
-            text: qsTr("Quota history")
+            text: qsTr("Remaining")
+            elide: Text.ElideRight
             font.bold: true
         }
         QQC2.ComboBox {
+            objectName: "quotaHistoryWindow"
+            Layout.maximumWidth: Kirigami.Units.gridUnit * 8
+            Layout.minimumWidth: 0
+            visible: root.windows.length > 1
+            Accessible.name: qsTr("Quota window")
+            model: root.windows.map(w => String(w.label || w.kind))
+            currentIndex: Math.max(0, root.windows.findIndex(w => w.kind === root.selectedKind))
+            onActivated: root.selectedKind = String(root.windows[currentIndex].kind)
+        }
+        QQC2.ComboBox {
             objectName: "quotaHistoryRange"
-            model: [qsTr("24 hours"), qsTr("7 days"), qsTr("30 days")]
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 5.5
+            Accessible.name: qsTr("Quota history range")
+            model: [qsTr("24 h"), qsTr("7 days"), qsTr("30 days")]
             onActivated: root.rangeDays = [1, 7, 30][currentIndex]
         }
-    }
-
-    QQC2.ComboBox {
-        objectName: "quotaHistoryWindow"
-        Layout.fillWidth: true
-        visible: root.windows.length > 1
-        model: root.windows.map(windowData => String(windowData.label || windowData.kind))
-        currentIndex: Math.max(0, root.windows.findIndex(windowData => windowData.kind
-                                                                       === root.selectedKind))
-        onActivated: root.selectedKind = String(root.windows[currentIndex].kind)
     }
 
     onWindowsChanged: {
@@ -197,7 +200,7 @@ ColumnLayout {
                 ctx.lineTo(width, height)
                 ctx.lineTo(xAt(root.plotPoints[0][0]), height)
                 ctx.closePath()
-                ctx.fillStyle = Qt.alpha(root.accentColor, 0.06)
+                ctx.fillStyle = Qt.alpha(root.accentColor, 0.14)
                 ctx.fill()
             }
         }
@@ -220,9 +223,8 @@ ColumnLayout {
     }
     QQC2.Label {
         Layout.fillWidth: true
-        text: root.plotPoints.length ? qsTr(
-                                           "Observed remaining quota · holds the last value between refreshes. Resets are vertical steps.") :
-                                       qsTr("No observations in this range. History builds from successful refreshes, not past activity.")
+        visible: !root.plotPoints.length
+        text: qsTr("No observations in this range.")
         wrapMode: Text.WordWrap
         font: Kirigami.Theme.smallFont
         color: Kirigami.Theme.disabledTextColor

@@ -19,6 +19,9 @@ class ProviderActionsTest final : public QObject
         QTest::newRow("openai") << QStringLiteral("openai") << QString()
                                 << QStringLiteral("https://chatgpt.com/codex/settings/usage")
                                 << QStringLiteral("https://developers.openai.com/codex/");
+        QTest::newRow("openai-api") << QStringLiteral("openai-api") << QString()
+                                    << QStringLiteral("https://platform.openai.com/usage")
+                                    << QStringLiteral("https://developers.openai.com/api/docs/");
         QTest::newRow("claude") << QStringLiteral("claude") << QString()
                                 << QStringLiteral("https://claude.ai/settings/usage")
                                 << QStringLiteral("https://code.claude.com/docs/en/overview");

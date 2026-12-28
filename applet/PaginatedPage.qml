@@ -13,7 +13,21 @@ Item {
     property int currentPage: 0
     readonly property alias contentHost: viewport
     readonly property real navigationHeight: pageTabs.implicitHeight + Kirigami.Units.smallSpacing
-    readonly property var pages: {
+    property var pages: [
+        {
+            start: 0,
+            end: 0
+        }
+    ]
+    // Publishing page breaks resizes the popup. Wait until the layout has finished
+    // measuring its children instead of feeding that resize back into the same pass.
+    Binding {
+        target: root
+        property: "pages"
+        value: root.pageBreaks()
+        delayed: true
+    }
+    function pageBreaks() {
         const total = contentItem.implicitHeight
         if (total <= maximumContentHeight)
             return [
@@ -72,8 +86,10 @@ Item {
             if (!child.visible || child.height <= 0)
                 continue
             const start = offset + child.y
-            if (child.height > capacity && child.children.length > 0
-                    && child instanceof ColumnLayout)
+            if (child.height > capacity && child.children.length > 0 && (child instanceof ColumnLayout
+                                                                         || (child instanceof GridLayout
+                                                                             && child.columns
+                                                                             === 1)))
                 collectSections(child, start, capacity, result)
             else
                 result.push({
@@ -83,7 +99,17 @@ Item {
         }
     }
 
-    onPageCountChanged: currentPage = Math.min(currentPage, pageCount - 1)
+    onPageCountChanged: {
+        currentPage = Math.min(currentPage, pageCount - 1)
+        // A delegate can receive focus before the layout settles on its final page count.
+        Qt.callLater(revealFocus)
+    }
+
+    component PageButton: QQC2.TabButton {
+        required property int number
+        text: qsTr("Page %1").arg(number)
+        width: Math.max(implicitWidth, pageTabs.width / root.pageCount)
+    }
 
     QQC2.TabBar {
         id: pageTabs
@@ -95,12 +121,15 @@ Item {
             if (currentIndex >= 0)
                 root.currentPage = currentIndex
         }
+        // Keep focus and KDE's height reference intact while the Repeater rebuilds.
+        PageButton {
+            number: 1
+        }
         Repeater {
-            model: root.pageCount > 1 ? root.pageCount : 0
-            QQC2.TabButton {
+            model: root.pageCount - 1
+            PageButton {
                 required property int index
-                text: qsTr("Page %1").arg(index + 1)
-                width: Math.max(implicitWidth, pageTabs.width / root.pageCount)
+                number: index + 2
             }
         }
     }
@@ -121,19 +150,22 @@ Item {
     }
 
     // Tab traversal must not leave keyboard focus in a clipped, off-page section.
+    function revealFocus() {
+        const focused = root.Window.window?.activeFocusItem
+        let ancestor = focused
+        while (ancestor && ancestor !== root.contentItem)
+            ancestor = ancestor.parent
+        if (!ancestor)
+            return
+        const top = focused.mapToItem(root.contentItem, 0, 0).y
+        const index = root.pages.findIndex(page => top >= page.start && top < page.end)
+        if (index >= 0)
+            root.currentPage = index
+    }
     Connections {
         target: root.Window.window
         function onActiveFocusItemChanged() {
-            const focused = root.Window.window.activeFocusItem
-            let ancestor = focused
-            while (ancestor && ancestor !== root.contentItem)
-                ancestor = ancestor.parent
-            if (!focused || !ancestor)
-                return
-            const top = focused.mapToItem(root.contentItem, 0, 0).y
-            const index = root.pages.findIndex(page => top >= page.start && top < page.end)
-            if (index >= 0)
-                root.currentPage = index
+            root.revealFocus()
         }
     }
 }

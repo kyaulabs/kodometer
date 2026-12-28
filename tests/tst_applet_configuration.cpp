@@ -19,6 +19,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <kconfig_version.h>
 
 namespace {
 
@@ -33,6 +34,13 @@ QQuickItem *findVisualItem(QQuickItem *root, const QString &name)
         }
     }
     return nullptr;
+}
+
+bool clickControl(QObject *page, const QString &name)
+{
+    auto *button = findVisualItem(qobject_cast<QQuickItem *>(page), name);
+    return button && button->isEnabled() && button->isVisible() &&
+           QMetaObject::invokeMethod(button, "clicked");
 }
 
 } // namespace
@@ -168,7 +176,8 @@ class AppletConfigurationTest final : public QObject
             {"kind", "weekly"}, {"label", "7-day usage"}, {"remainingPercent", 30.0}};
         const QVariantMap openai{{"id", "openai"},
                                  {"name", "OpenAI"},
-                                 {"windows", QVariantList{session}},
+                                 {"windows", QVariantList{session, weekly}},
+                                 {"profileName", "Work"},
                                  {"display", QVariantMap{{"accentColor", "#a28be0"}}}};
         const QVariantMap kimi{{"id", "kimi"},
                                {"name", "Kimi Code"},
@@ -210,6 +219,9 @@ class AppletConfigurationTest final : public QObject
         auto *tabs = findVisualItem(item, "popupProviderTabs");
         QVERIFY(wordmark);
         QVERIFY(tabs);
+        QVERIFY(qAbs(wordmark->mapToItem(item, QPointF(wordmark->width() / 2, 0)).x() -
+                     item->width() / 2) <= 0.5);
+        QCOMPARE(tabs->property("selectedIndex").toInt(), 0);
         for (int index = 0; index < 4; ++index) {
             auto *tab = findVisualItem(tabs, QStringLiteral("provider-tab-%1").arg(index));
             auto *content =
@@ -291,6 +303,29 @@ class AppletConfigurationTest final : public QObject
             }
         };
         capture("overview");
+        auto *picker = findVisualItem(item, "compactProviderPicker");
+        QVERIFY(picker && !picker->isVisible());
+        QVERIFY(tabs->isVisible());
+        QVERIFY(popup->setProperty("compact", true));
+        QTRY_VERIFY(picker->isVisible() && !tabs->isVisible());
+        auto *row = findVisualItem(item, "overview-provider-kimi");
+        QVERIFY(row);
+        QCOMPARE(picker->property("displayText").toString(), QStringLiteral("Overview"));
+        QCOMPARE(QQmlProperty::read(row, "subtitle").toString(), QStringLiteral("7-day usage"));
+        capture("compact-overview");
+        QVERIFY(QMetaObject::invokeMethod(picker, "activated", Q_ARG(int, 2)));
+        QTRY_COMPARE(navigation->property("selectedProviderId").toString(), QStringLiteral("kimi"));
+        QTRY_VERIFY(findVisualItem(item, "compactQuota-weekly"));
+        auto *gauge = findVisualItem(item, "compactQuota-weekly");
+        QVERIFY(gauge->isVisible());
+        QCOMPARE(gauge->property("remaining").toDouble(), 30.0);
+        capture("compact-kimi");
+        QVERIFY(popup->setProperty("compact", false));
+        QTRY_VERIFY(tabs->isVisible() && !picker->isVisible());
+        QCOMPARE(navigation->property("selectedProviderId").toString(), QStringLiteral("kimi"));
+        QCOMPARE(item->width(), 400.0);
+        QVERIFY(QMetaObject::invokeMethod(navigation.data(), "selectOverview"));
+        QTRY_COMPARE(item->implicitHeight(), overviewHeight);
         QVERIFY(QMetaObject::invokeMethod(navigation.data(), "selectProvider",
                                           Q_ARG(QVariant, QStringLiteral("openai"))));
         QTRY_VERIFY(item->implicitHeight() != overviewHeight);
@@ -329,6 +364,40 @@ class AppletConfigurationTest final : public QObject
         auto *page = loader->property("item").value<QObject *>();
         QVERIFY(page);
         QVERIFY(page->property("contentHeight").toDouble() > 0);
+
+        QVariantList providers{openai, kimi, balance};
+        for (const auto *id : {"claude", "gemini", "openrouter", "xai", "zai"})
+            providers.append(
+                QVariantMap{{"id", id}, {"name", id}, {"windows", QVariantList{session, weekly}}});
+        QVERIFY(navigation->setProperty("providers", providers));
+        QVERIFY(QMetaObject::invokeMethod(navigation.data(), "selectOverview"));
+        QVERIFY(popup->setProperty("availableHeight", 500));
+        for (bool compact : {false, true}) {
+            QVERIFY(popup->setProperty("compact", compact));
+            auto *overview = loader->property("item").value<QObject *>();
+            QVERIFY(overview);
+            QTRY_VERIFY(overview->property("pageCount").toInt() > 1);
+            auto *last = findVisualItem(item, "overview-provider-zai");
+            QVERIFY(last);
+            QTRY_VERIFY(last->y() + last->height() >
+                        overview->property("maximumContentHeight").toReal());
+            QVERIFY(QTest::qWaitForWindowActive(&window));
+            last->forceActiveFocus(Qt::TabFocusReason);
+            QVERIFY(last->hasActiveFocus());
+            QTRY_COMPARE(overview->property("currentPage").toInt(),
+                         overview->property("pageCount").toInt() - 1);
+            capture(compact ? "compact-eight" : "tabbed-eight");
+            item->forceActiveFocus();
+            QTest::keyClick(&window, Qt::Key_Left);
+            QTRY_COMPARE(navigation->property("selectedProviderId").toString(),
+                         QStringLiteral("zai"));
+            QTest::keyClick(&window, Qt::Key_Right);
+            QTRY_VERIFY(navigation->property("overviewSelected").toBool());
+        }
+        QVERIFY(navigation->setProperty("providers", QVariantList{openai}));
+        QTRY_VERIFY(!picker->isVisible() && !tabs->isVisible());
+        QVERIFY(popup->setProperty("compact", false));
+        QVERIFY(!tabs->isVisible());
     }
 
     void confirmsHistoryClearWithoutProviderData()
@@ -537,9 +606,11 @@ class AppletConfigurationTest final : public QObject
             {"name", "OpenAI"},
             {"windows", QVariantList{QVariantMap{{"kind", "session"}, {"remainingPercent", 65.0}}}},
             {"credits", QVariantMap{{"remaining", 50.0}}},
+            {"updatedAt", "2027-01-14T12:00:00Z"},
             {"api",
              QVariantMap{
                  {"configured", true},
+                 {"updatedAt", "2027-01-15T12:00:00Z"},
                  {"usage", QVariantMap{{"cachedInputPercent", 25.0}}},
                  {"cost", QVariantMap{{"monthToDateUSD", 12.5},
                                       {"currencyCode", "USD"},
@@ -556,6 +627,7 @@ class AppletConfigurationTest final : public QObject
         QVERIFY(page->property("planVisible").toBool());
         QVERIFY(!page->property("apiVisible").toBool());
         QVERIFY(page->property("hasCredits").toBool());
+        QCOMPARE(page->property("updatedAt").toString(), QStringLiteral("2027-01-14T12:00:00Z"));
         QVERIFY(tabs->setProperty("currentIndex", 1));
         QTRY_VERIFY(page->property("apiVisible").toBool());
         QVERIFY(!page->property("planVisible").toBool());
@@ -565,6 +637,8 @@ class AppletConfigurationTest final : public QObject
         auto *history = findVisualItem(item, "openaiApiHistory");
         QVERIFY(history);
         QVERIFY(history->isVisible());
+        QCOMPARE(history->property("dayCount").toInt(), 7);
+        QCOMPARE(page->property("updatedAt").toString(), QStringLiteral("2027-01-15T12:00:00Z"));
         for (const auto &name : {"costHistoryPartial", "costHistoryCurrentDay"}) {
             auto *note = findVisualItem(history, name);
             QVERIFY(note);
@@ -577,8 +651,9 @@ class AppletConfigurationTest final : public QObject
         auto *cache = findVisualItem(item, "openaiCachedInput");
         QVERIFY(cache);
         QVERIFY(cache->isVisible());
-        QCOMPARE(cache->property("text").toString(),
-                 QStringLiteral("Cached input (month to date): 25.0%"));
+        QCOMPARE(cache->property("text").toString(), QStringLiteral("25.0%"));
+        QCOMPARE(findVisualItem(item, "providerActionRow")->property("providerId").toString(),
+                 QStringLiteral("openai-api"));
         QVariantMap withoutUsage = provider;
         auto api = withoutUsage.value("api").toMap();
         api.remove("usage");
@@ -592,6 +667,32 @@ class AppletConfigurationTest final : public QObject
         QVERIFY(page->property("planVisible").toBool());
         QVERIFY(page->property("apiVisible").toBool());
         QCOMPARE(page->property("windows").value<QJSValue>().property("length").toInt(), 1);
+    }
+
+    void presentsApiOnlySpendInBothLayouts()
+    {
+        QQmlEngine engine;
+        const QUrl root(QStringLiteral("qrc:/qt/qml/plasma/applet/org/kyaulabs/kodometer/"));
+        const QVariantMap api{{"configured", true},
+                              {"cost", QVariantMap{{"monthToDateUSD", 12.5}}}};
+        const QVariantMap provider{
+            {"id", "openai"}, {"name", "OpenAI"}, {"apiOnly", true}, {"api", api}};
+        for (bool compact : {false, true}) {
+            QVariantMap args{{"width", 400}, {"provider", provider}, {"compact", compact}};
+            QQmlComponent component(&engine, root.resolved(QUrl("ProviderDetails.qml")));
+            QScopedPointer<QObject> page(component.createWithInitialProperties(args));
+            QVERIFY2(page, qPrintable(component.errorString()));
+            QVERIFY(page->property("apiVisible").toBool());
+            QVERIFY(!page->property("planVisible").toBool());
+            auto *item = qobject_cast<QQuickItem *>(page.data());
+            QVERIFY(!findVisualItem(item, "openaiServiceTabs")->isVisible());
+            QCOMPARE(findVisualItem(item, "providerActionRow")->property("providerId").toString(),
+                     QStringLiteral("openai-api"));
+            QQmlComponent summary(&engine, root.resolved(QUrl("ProviderSummary.qml")));
+            QScopedPointer<QObject> row(summary.createWithInitialProperties(args));
+            QVERIFY2(row, qPrintable(summary.errorString()));
+            QVERIFY(row->property("amountText").toString().contains("12.50"));
+        }
     }
 
     void fillsBarsWithRemainingOrUsedQuota()
@@ -652,7 +753,9 @@ class AppletConfigurationTest final : public QObject
         QVERIFY2(object, qPrintable(model.errorString()));
         auto *categories = qobject_cast<QAbstractItemModel *>(object.data());
         QVERIFY(categories);
-        QCOMPARE(categories->rowCount(), 4);
+        QCOMPARE(categories->rowCount(), 1);
+        QVERIFY(loader.findItemByName(QStringLiteral("compactPopup")));
+        QVERIFY(!loader.property("compactPopup").toBool());
         QVERIFY(loader.property("deepseekAccountId").toString().isEmpty());
         QVERIFY(loader.property("kimiAccountId").toString().isEmpty());
         QVERIFY(loader.property("openrouterAccountId").toString().isEmpty());
@@ -674,10 +777,14 @@ class AppletConfigurationTest final : public QObject
         QQmlEngine engine;
         QQmlComponent component(
             &engine, QUrl(QStringLiteral(
-                         "qrc:/qt/qml/plasma/applet/org/kyaulabs/kodometer/ConfigGeneral.qml")));
+                         "qrc:/qt/qml/plasma/applet/org/kyaulabs/kodometer/ConfigSettings.qml")));
         QScopedPointer<QObject> page(component.create());
         QVERIFY2(page, qPrintable(component.errorString()));
         QVERIFY(page->property("flickable").value<QObject *>());
+        QVERIFY(page->setProperty("cfg_compactPopup", true));
+        QVERIFY(page->setProperty("cfg_kimiAccountId", QStringLiteral("missing")));
+        QCOMPARE(page->property("cfg_kimiAccountId").toString(), QStringLiteral("missing"));
+        QCOMPARE(page->property("cfg_oauthProfiles").toString(), QStringLiteral("{}"));
         QVERIFY(page->setProperty("cfg_panelDonutCharts", true));
         QVERIFY(
             page->setProperty("cfg_providerColors", QStringLiteral("{\"openai\":\"#112233\"}")));
@@ -699,7 +806,7 @@ class AppletConfigurationTest final : public QObject
         {
             KConfig config(path, KConfig::SimpleConfig);
             KConfigLoader loader(KConfigGroup(&config, "Widget"), &schema);
-            QCOMPARE(loader.items().size(), 24);
+            QCOMPARE(loader.items().size(), 25);
             const QVariantMap preferences{
                 {QStringLiteral("autoRefresh"), false},
                 {QStringLiteral("refreshIntervalMinutes"), 15},
@@ -710,6 +817,7 @@ class AppletConfigurationTest final : public QObject
                 {QStringLiteral("hiddenQuotaWindows"),
                  QStringList{QStringLiteral("openai/weekly")}},
                 {QStringLiteral("quotaWindowCatalog"), QStringLiteral("[]")},
+                {QStringLiteral("compactPopup"), true},
                 {QStringLiteral("panelDonutCharts"), true},
                 {QStringLiteral("panelSystemAccent"), true},
                 {QStringLiteral("panelSessionColor"), QStringLiteral("#112233")},
@@ -749,6 +857,7 @@ class AppletConfigurationTest final : public QObject
         QCOMPARE(reloaded.property("quotaBarsRemaining").toBool(), false);
         QCOMPARE(reloaded.property("hiddenQuotaWindows").toStringList(),
                  QStringList{QStringLiteral("openai/weekly")});
+        QCOMPARE(reloaded.property("compactPopup").toBool(), true);
         QCOMPARE(reloaded.property("panelDonutCharts").toBool(), true);
         QCOMPARE(reloaded.property("panelSystemAccent").toBool(), true);
         QCOMPARE(reloaded.property("panelSessionColor").toString(), QStringLiteral("#112233"));
@@ -812,7 +921,11 @@ class AppletConfigurationTest final : public QObject
         if (!oauth)
             group.writeEntry(qPrintable(field), id);
         group.writeEntry("refreshIntervalMinutes", 17);
-        config.sync();
+#if KCONFIG_VERSION >= QT_VERSION_CHECK(6, 33, 0)
+        QVERIFY(config.syncNow());
+#else
+        QVERIFY(config.sync());
+#endif
         QFile schema(QStringLiteral(":/qt/qml/plasma/applet/org/kyaulabs/kodometer/main.xml"));
         KConfigLoader loader(widgetGroup, &schema);
         KConfigPropertyMap preferences(&loader);
@@ -1115,6 +1228,8 @@ class AppletConfigurationTest final : public QObject
         auto *remove = page->findChild<QObject *>(QStringLiteral("deepseek-wallet-remove"));
         auto *selector = page->findChild<QObject *>(QStringLiteral("deepseek-wallet-selector"));
         QVERIFY(name && key && add && replace && remove && selector);
+        QVERIFY(page->setProperty("providerId", "deepseek"));
+        QVERIFY(clickControl(page.data(), "deepseek-wallet-new"));
         for (const QString &provider :
              {QStringLiteral("deepseek"), QStringLiteral("kimi"), QStringLiteral("openrouter"),
               QStringLiteral("xai"), QStringLiteral("zai")}) {
@@ -1142,6 +1257,7 @@ class AppletConfigurationTest final : public QObject
         QCOMPARE(selector->property("count").toInt(), 2);
         QCOMPARE(selector->property("currentIndex").toInt(), 1);
         QCOMPARE(selector->property("displayText").toString(), QStringLiteral("<b>Work</b>"));
+        QVERIFY(clickControl(page.data(), "deepseek-wallet-edit-" + accounts.id));
         QVERIFY(key->setProperty("text", QStringLiteral("replacement")));
         QVERIFY(replace->property("enabled").toBool());
         QVERIFY(QMetaObject::invokeMethod(replace, "clicked"));
@@ -1165,7 +1281,10 @@ class AppletConfigurationTest final : public QObject
         QCOMPARE(key->property("text").toString(), QString{});
         QVERIFY(!remove->property("enabled").toBool());
         QVERIFY(accounts.setProperty("ready", true));
-        QVERIFY(QMetaObject::invokeMethod(remove, "clicked"));
+        QVERIFY(page->setProperty("providerId", "deepseek"));
+        QVERIFY(clickControl(page.data(), "deepseek-wallet-delete-" + accounts.id));
+        QVERIFY(accounts.removedId.isEmpty());
+        QVERIFY(clickControl(page.data(), "deepseek-wallet-remove"));
         QCOMPARE(accounts.removedId, staged);
         QCOMPARE(page->property("cfg_deepseekAccountId").toString(), staged);
         QCOMPARE(selector->property("displayText").toString(),
@@ -1197,6 +1316,8 @@ class AppletConfigurationTest final : public QObject
         auto *add = page->findChild<QObject *>(QStringLiteral("openrouter-wallet-add"));
         auto *replace = page->findChild<QObject *>(QStringLiteral("openrouter-wallet-replace"));
         QVERIFY(name && key && management && add && replace);
+        QVERIFY(page->setProperty("providerId", "openrouter"));
+        QVERIFY(clickControl(page.data(), "openrouter-wallet-new"));
         QCOMPARE(management->property("echoMode").toInt(), 2);
         QVERIFY(name->setProperty("text", QStringLiteral("Work")));
         QVERIFY(key->setProperty("text", QStringLiteral("ordinary")));
@@ -1211,6 +1332,7 @@ class AppletConfigurationTest final : public QObject
         QCOMPARE(page->property("cfg_openrouterAccountId").toString(), accounts.id);
         QVERIFY(key->property("text").toString().isEmpty());
         QVERIFY(management->property("text").toString().isEmpty());
+        QVERIFY(clickControl(page.data(), "openrouter-wallet-edit-" + accounts.id));
         QVERIFY(key->setProperty("text", QStringLiteral("replacement")));
         QVERIFY(QMetaObject::invokeMethod(replace, "clicked"));
         QVERIFY(accounts.savedManagement.isEmpty());
@@ -1246,6 +1368,8 @@ class AppletConfigurationTest final : public QObject
         auto *add = page->findChild<QObject *>(QStringLiteral("xai-wallet-add"));
         auto *replace = page->findChild<QObject *>(QStringLiteral("xai-wallet-replace"));
         QVERIFY(name && key && team && add && replace);
+        QVERIFY(page->setProperty("providerId", "xai"));
+        QVERIFY(clickControl(page.data(), "xai-wallet-new"));
         QCOMPARE(key->property("echoMode").toInt(), 2);
         QCOMPARE(team->property("maximumLength").toInt(), 256);
         QVERIFY(name->setProperty("text", QStringLiteral("Work")));
@@ -1264,6 +1388,7 @@ class AppletConfigurationTest final : public QObject
         QCOMPARE(page->property("cfg_xaiAccountId").toString(), accounts.id);
         QVERIFY(key->property("text").toString().isEmpty());
         QVERIFY(team->property("text").toString().isEmpty());
+        QVERIFY(clickControl(page.data(), "xai-wallet-edit-" + accounts.id));
         QVERIFY(key->setProperty("text", QStringLiteral("replacement")));
         QVERIFY(!replace->property("enabled").toBool());
         QVERIFY(team->setProperty("text", QStringLiteral("team-b")));
@@ -1307,6 +1432,8 @@ class AppletConfigurationTest final : public QObject
         auto *add = field("add");
         auto *replace = field("replace");
         QVERIFY(name && key && region && scope && org && project && add && replace);
+        QVERIFY(page->setProperty("providerId", "zai"));
+        QVERIFY(clickControl(page.data(), "zai-wallet-new"));
         QVERIFY(page->property("cfg_zaiAccountId").toString().isEmpty());
         QCOMPARE(region->property("currentIndex").toInt(), -1);
         QCOMPARE(scope->property("currentIndex").toInt(), -1);
@@ -1333,6 +1460,7 @@ class AppletConfigurationTest final : public QObject
         QVERIFY(key->property("text").toString().isEmpty());
         QVERIFY(org->property("text").toString().isEmpty());
         QCOMPARE(region->property("currentIndex").toInt(), -1);
+        QVERIFY(clickControl(page.data(), "zai-wallet-edit-" + accounts.id));
         key->setProperty("text", "replacement");
         QVERIFY(!replace->property("enabled").toBool());
         region->setProperty("currentIndex", 0);
@@ -1557,7 +1685,7 @@ class AppletConfigurationTest final : public QObject
         QVERIFY2(object, qPrintable(component.errorString()));
         auto *profileLabel = object->findChild<QObject *>(QStringLiteral("selectedOAuthProfile"));
         QVERIFY(profileLabel);
-        QCOMPARE(profileLabel->property("text").toString(), QStringLiteral("Profile: <b>Work</b>"));
+        QCOMPARE(profileLabel->property("text").toString(), QStringLiteral("<b>Work</b>"));
         QCOMPARE(profileLabel->property("textFormat").toInt(), static_cast<int>(Qt::PlainText));
         auto *row = object->findChild<QObject *>(QStringLiteral("providerActionRow"));
         QVERIFY(row);

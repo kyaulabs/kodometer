@@ -21,7 +21,7 @@ Item {
         if (overviewVisible) {
             result.push({
                             id: "",
-                            name: "Overview",
+                            name: qsTr("Overview"),
                             accent: root.overviewAccentColor,
                             overview: true
                         })
@@ -54,7 +54,7 @@ Item {
         }
     }
 
-    implicitHeight: Kirigami.Units.gridUnit * 3.5
+    implicitHeight: Kirigami.Units.gridUnit * 2.25
 
     ListView {
         id: tabList
@@ -73,7 +73,19 @@ Item {
 
             required property int index
             required property var modelData
-            width: Kirigami.Units.gridUnit * 4
+            width: Math.max(Kirigami.Units.gridUnit * 1.75, (tabList.width - tabList.spacing * (
+                                                                 root.tabCount - 1)) / Math.max(1,
+                                                                                                root.tabCount))
+            text: button.modelData.name
+            Accessible.name: text
+            QQC2.ToolTip.text: text
+            QQC2.ToolTip.visible: hovered || activeFocus
+            background: Rectangle {
+                color: Qt.alpha(button.modelData.accent, button.checked ? 0.13 : button.hovered
+                                                                          ? 0.07 : 0)
+                radius: Kirigami.Units.cornerRadius
+                border.color: button.activeFocus ? Kirigami.Theme.focusColor : "transparent"
+            }
             height: tabList.height
             topPadding: Kirigami.Units.smallSpacing
             bottomPadding: topPadding
@@ -84,11 +96,12 @@ Item {
 
             Rectangle {
                 objectName: "provider-tab-accent-" + button.index
-                anchors.top: parent.top
+                anchors.bottom: parent.bottom
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.margins: 1
-                height: Kirigami.Units.smallSpacing
+                height: Math.max(2, Kirigami.Units.smallSpacing / 2)
+                opacity: button.checked ? 1 : 0
                 radius: height / 2
                 color: button.modelData.accent || Kirigami.Theme.highlightColor
             }
@@ -119,20 +132,8 @@ Item {
                             visible: button.modelData.overview
                             source: Qt.resolvedUrl("assets/kodometer-symbolic.svg")
                             isMask: true
-                            color: button.checked ? Kirigami.Theme.highlightedTextColor :
-                                                    Kirigami.Theme.textColor
+                            color: root.overviewAccentColor
                         }
-                    }
-
-                    QQC2.Label {
-                        width: parent.width
-                        horizontalAlignment: Text.AlignHCenter
-                        elide: Text.ElideRight
-                        text: button.modelData.name
-                        textFormat: Text.PlainText
-                        font: Kirigami.Theme.smallFont
-                        color: button.checked ? Kirigami.Theme.highlightedTextColor :
-                                                Kirigami.Theme.textColor
                     }
                 }
             }

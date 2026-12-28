@@ -21,6 +21,8 @@ struct Destination
 constexpr std::array Destinations{
     Destination{"openai", "", "https://chatgpt.com/codex/settings/usage",
                 "https://developers.openai.com/codex/"},
+    Destination{"openai-api", "", "https://platform.openai.com/usage",
+                "https://developers.openai.com/api/docs/"},
     Destination{"claude", "", "https://claude.ai/settings/usage",
                 "https://code.claude.com/docs/en/overview"},
     Destination{"gemini", "", "https://console.cloud.google.com/",

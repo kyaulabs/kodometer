@@ -49,6 +49,13 @@ TestCase {
         compare(page.pages[0].end, 210)
         const tabs = findChild(page, "sectionPageTabs")
         verify(tabs.visible)
+        // The desktop style measures the first tab even as the model resizes.
+        tabs.itemAt(0).forceActiveFocus()
+        page.maximumContentHeight = 160
+        tryCompare(page, "pageCount", 3)
+        verify(tabs.itemAt(0).activeFocus)
+        page.maximumContentHeight = 250
+        tryCompare(page, "pageCount", 2)
         tabs.currentIndex = 1
         tryCompare(page, "currentPage", 1)
         verify(page.contentHeight <= 250)

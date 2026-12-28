@@ -105,6 +105,12 @@ Item {
         Qt.callLater(revealFocus)
     }
 
+    component PageButton: QQC2.TabButton {
+        required property int number
+        text: qsTr("Page %1").arg(number)
+        width: Math.max(implicitWidth, pageTabs.width / root.pageCount)
+    }
+
     QQC2.TabBar {
         id: pageTabs
         objectName: "sectionPageTabs"
@@ -115,13 +121,15 @@ Item {
             if (currentIndex >= 0)
                 root.currentPage = currentIndex
         }
+        // Keep focus and KDE's height reference intact while the Repeater rebuilds.
+        PageButton {
+            number: 1
+        }
         Repeater {
-            // KDE's TabBar measures its first button even while the bar is hidden.
-            model: root.pageCount
-            QQC2.TabButton {
+            model: root.pageCount - 1
+            PageButton {
                 required property int index
-                text: qsTr("Page %1").arg(index + 1)
-                width: Math.max(implicitWidth, pageTabs.width / root.pageCount)
+                number: index + 2
             }
         }
     }

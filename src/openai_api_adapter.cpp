@@ -148,6 +148,7 @@ void OpenAIApiAdapter::finish()
         if (result) {
             result->insert(QStringLiteral("id"), providerId());
             result->insert(QStringLiteral("configured"), true);
+            result->insert(QStringLiteral("updatedAt"), m_now.toString(Qt::ISODateWithMs));
             m_result = *result;
             m_readingUsage = true;
             const QDate today = m_now.date();

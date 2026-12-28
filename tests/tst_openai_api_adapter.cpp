@@ -176,6 +176,11 @@ class OpenAIApiAdapterTest : public QObject
         QVERIFY(!requests.last().contains("group_by"));
         const auto result = ok.first().first().toMap();
         QVERIFY(result.value("configured").toBool());
+        const auto updated =
+            QDateTime::fromString(result.value("updatedAt").toString(), Qt::ISODateWithMs);
+        QVERIFY(updated.isValid());
+        QCOMPARE(updated.toUTC().date().toString(Qt::ISODate),
+                 result.value("cost").toMap().value("historyEndDate").toString());
         QVERIFY(result.contains("cost"));
         QCOMPARE(result.value("usage").toMap().contains("cachedInputPercent"), available);
         if (available) {
